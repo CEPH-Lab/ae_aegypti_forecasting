@@ -76,7 +76,8 @@ for location in LOCATIONS:
         initial_train_end = full_df.index.max()
         train_slice = slice(None, initial_train_end)
         
-        train_y = full_df.loc[train_slice, "mosq_per_trap_night"]
+        raw_train_y = full_df.loc[train_slice, "mosq_per_trap_night"]
+        train_y = np.log1p(raw_train_y)
         train_exog = full_df.loc[train_slice, ["actual_temp", "actual_precip"]].dropna()
 
         train_common_idx = train_y.index.intersection(train_exog.index)
@@ -157,7 +158,7 @@ for location in LOCATIONS:
         plt.tight_layout(rect=[0, 0.03, 1, 0.95])
         
         # Save the plot
-        plot_path = os.path.join(PLOTS_DIR, f"sarimax_error_dist_{location}_{species}.png")
+        plot_path = os.path.join(PLOTS_DIR, f"log_sarimax_error_dist_{location}_{species}.png")
         plt.savefig(plot_path, bbox_inches='tight')
         print(f" Saved diagnostic plot to {plot_path}")
 

@@ -25,6 +25,7 @@ os.makedirs(PROCESSED_DATA_DIR, exist_ok=True)
 # ============================================
 # CONFIG
 # ============================================
+
 LOCATIONS = ["KeyWest", "LA", "Maricopa", "Miami"]
 SPECIES = ["Aegypti"]
 
@@ -47,26 +48,40 @@ def extract_summary_from_quantiles(qvals: dict):
 # ===========================================
 # MODEL
 # ============================================
+
+### LOG NORMAL SARIMAX
 def forecast_arima(train_y, train_exog, future_exog, order, seasonal_order, steps=4, quantiles=CDC_QUANTILES_SEQ):
     model = sm.tsa.SARIMAX(train_y, exog=train_exog, order=order, seasonal_order=seasonal_order)
     result = model.fit(disp=False)
     fc = result.get_forecast(steps=steps, exog=future_exog)
-    mean = fc.predicted_mean.to_numpy()
-    se   = fc.se_mean.to_numpy()
     
+    # These are in log-space
+    mean_log = fc.predicted_mean.to_numpy()
+    se_log = fc.se_mean.to_numpy()
+    
+    # Calculate quantiles in log-space
     z = norm.ppf(np.asarray(quantiles))
-    q_mat = mean.reshape(1, -1) + z.reshape(-1, 1) * se.reshape(1, -1)
+    q_mat_log = mean_log.reshape(1, -1) + z.reshape(-1, 1) * se_log.reshape(1, -1)
     
-    mean = np.maximum(0.0, mean)
+    # Inverse transform (expm1) back to the original space
+    q_mat = np.expm1(q_mat_log)
+    
+    # For a lognormal distribution, the expected value (mean) is exp(mu + sigma^2 / 2)
+    # If you prefer the median instead of the mean, use np.expm1(mean_log)
+    mean_orig = np.expm1(mean_log)
+    
+    # Ensuring no negative values just in case
+    mean_orig = np.maximum(0.0, mean_orig)
     q_mat = np.maximum(0.0, q_mat)
     
     qdict = {qcol(float(q)): q_mat[i, :] for i, q in enumerate(quantiles)}
-    pred_mean = pd.Series(mean, index=fc.predicted_mean.index)
+    pred_mean = pd.Series(mean_orig, index=fc.predicted_mean.index)
     
-    # Extract variance for the master schema
+    # Extracting variance for the master schema (this will be the log-space variance)
     sigma_used = result.params.get('sigma2', np.nan)
     
     return pred_mean, qdict, sigma_used
+
 
 # ============================================
 # MAIN
@@ -126,7 +141,10 @@ for location in LOCATIONS:
         all_forecasts = []
         for train_end in tqdm(date_range, desc=f"{location}-{species}-ARIMA"):
             train_slice = slice(None, train_end)
-            train_y = full_df.loc[train_slice, "mosq_per_trap_night"]
+
+            raw_train_y = full_df.loc[train_slice, "mosq_per_trap_night"]
+            train_y = np.log1p(raw_train_y)
+
             train_exog = full_df.loc[train_slice, ["actual_temp", "actual_precip"]].dropna()
 
             train_common_idx = train_y.index.intersection(train_exog.index)
@@ -163,7 +181,7 @@ for location in LOCATIONS:
                 pm, lo80, up80, lo95, up95, loiqr, upiqr = extract_summary_from_quantiles(qvals_h)
 
                 all_forecasts.append({
-                    "model": "ARIMA",
+                    "model": "SARIMAX",
                     "location": location,
                     "species": species,
                     "training_date": train_end.date(),
@@ -194,3 +212,30 @@ for location in LOCATIONS:
             out_fp = os.path.join(PROCESSED_DATA_DIR, f"sarimax_{location.lower()}_{species.lower()}_forecast_scored.csv")
             scored_df.to_csv(out_fp, index=False)
             print(f" Saved scored file: {out_fp}")
+
+
+
+
+
+
+### ORIGINAL SARIMAX MODEL
+# def forecast_arima(train_y, train_exog, future_exog, order, seasonal_order, steps=4, quantiles=CDC_QUANTILES_SEQ):
+#     model = sm.tsa.SARIMAX(train_y, exog=train_exog, order=order, seasonal_order=seasonal_order)
+#     result = model.fit(disp=False)
+#     fc = result.get_forecast(steps=steps, exog=future_exog)
+#     mean = fc.predicted_mean.to_numpy()
+#     se   = fc.se_mean.to_numpy()
+    
+#     z = norm.ppf(np.asarray(quantiles))
+#     q_mat = mean.reshape(1, -1) + z.reshape(-1, 1) * se.reshape(1, -1)
+    
+#     mean = np.maximum(0.0, mean)
+#     q_mat = np.maximum(0.0, q_mat)
+    
+#     qdict = {qcol(float(q)): q_mat[i, :] for i, q in enumerate(quantiles)}
+#     pred_mean = pd.Series(mean, index=fc.predicted_mean.index)
+    
+#     # Extract variance for the master schema
+#     sigma_used = result.params.get('sigma2', np.nan)
+    
+#     return pred_mean, qdict, sigma_used

@@ -26,8 +26,15 @@ os.makedirs(PROCESSED_DATA_DIR, exist_ok=True)
 # ============================================
 # CONFIG
 # ============================================
-LOCATIONS = ["Keywest", "LA", "Maricopa","Miami"]
+
 SPECIES = ["Aegypti"]
+
+LOCATION_CONFIG = {
+    "KeyWest":  {"s": 52, "valid_weeks": None},
+    "Miami":    {"s": 52, "valid_weeks": None},
+    "Maricopa": {"s": 35, "valid_weeks": list(range(17, 52))}, # Weeks 17 to 51
+    "LA":       {"s": 33, "valid_weeks": list(range(17, 50))}  # Weeks 17 to 49
+}
 
 def qcol(q: float) -> str:
     return f"q{q:.3f}"
@@ -45,21 +52,26 @@ def extract_summary_from_quantiles(qvals: dict):
 # ============================================
 # MODEL
 # ============================================
-def forecast_ucm(train_y, train_exog, future_exog, steps=4, quantiles=CDC_QUANTILES_SEQ):
-    model = sm.tsa.UnobservedComponents(train_y, level="local level", exog=train_exog, seasonal=52)
+def forecast_ucm(train_y, train_exog, future_exog, s, steps=4, quantiles=CDC_QUANTILES_SEQ):
+    model = sm.tsa.UnobservedComponents(train_y, level="local level", exog=train_exog, seasonal=s)
     result = model.fit(disp=False)
     fc = result.get_forecast(steps=steps, exog=future_exog)
-    mean = fc.predicted_mean.to_numpy()
-    se   = fc.se_mean.to_numpy()
+    
+    mean_log = fc.predicted_mean.to_numpy()
+    se_log = fc.se_mean.to_numpy()
     
     z = norm.ppf(np.asarray(quantiles))
-    q_mat = mean.reshape(1, -1) + z.reshape(-1, 1) * se.reshape(1, -1)
-    
-    mean = np.maximum(0.0, mean)
+    q_mat_log = mean_log.reshape(1, -1) + z.reshape(-1, 1) * se_log.reshape(1, -1)
+
+    q_mat = np.expm1(q_mat_log)
+
+    mean_orig = np.expm1(mean_log)
+
+    mean_orig = np.maximum(0.0, mean_orig)
     q_mat = np.maximum(0.0, q_mat)
     
     qdict = {qcol(float(q)): q_mat[i, :] for i, q in enumerate(quantiles)}
-    pred_mean = pd.Series(mean, index=fc.predicted_mean.index)
+    pred_mean = pd.Series(mean_orig, index=fc.predicted_mean.index)
 
     sigma_used = result.params.get('sigma2.irregular', np.nan)
     
@@ -69,7 +81,7 @@ def forecast_ucm(train_y, train_exog, future_exog, steps=4, quantiles=CDC_QUANTI
 # MAIN
 # ============================================
 print(f"\n=== Running UCM ===")
-for location in LOCATIONS:
+for location, config in LOCATION_CONFIG.items():
     for species in SPECIES:
         print(f"\n-> Processing {location} - {species}")
 
@@ -96,8 +108,18 @@ for location in LOCATIONS:
         full_index = pd.date_range(start=abund_df.index.min(), end=abund_df.index.max(), freq="W-SUN")
         full_df = abund_df.reindex(full_index)
         
-        # Draw a straight line between missing dates
-        full_df['mosq_per_trap_night'] = full_df['mosq_per_trap_night'].interpolate(method='linear')
+        # Filter out the winter weeks FIRST
+        valid_weeks = config["valid_weeks"]
+        if valid_weeks is not None:
+            weeks_idx = full_df.index.isocalendar().week
+            full_df = full_df[weeks_idx.isin(valid_weeks)]
+
+        # Group by ISO year and interpolate strictly WITHIN each year's active season boundary
+        iso_years = full_df.index.isocalendar().year
+        full_df['mosq_per_trap_night'] = (
+            full_df.groupby(iso_years)['mosq_per_trap_night']
+            .transform(lambda x: x.interpolate(method='linear'))
+        )
 
         # Merging weather into framework
         weather_actual = weather_df[["week_end", "weekly_avg_temperature", "sum_precipitation", "avg_temp_5yr", "sum_precip_5yr"]].rename(
@@ -111,23 +133,25 @@ for location in LOCATIONS:
         full_df["actual_temp"] = full_df["actual_temp"].fillna(full_df["avg_temp_5yr"])
         full_df["actual_precip"] = full_df["actual_precip"].fillna(full_df["sum_precip_5yr"])
 
-        initial_train_end = full_df.index.min() + pd.DateOffset(years=2)
-        start_date = initial_train_end
-        end_date = full_df.index.max() - pd.Timedelta(weeks=4)
+        s = config["s"]
+        initial_train_rows = 2 * s
 
-        if start_date > end_date:
-            continue
-
-        date_range = pd.date_range(start=start_date, end=end_date, freq="W-SUN")
-
+        if len(full_df) < initial_train_rows + 4:
+            print(f"Not enough data for {location}. Requires {initial_train_rows + 4} weeks, found {len(full_df)}")
         # ---------------------------
         # Forecast Loop
         # ---------------------------
         all_forecasts = []
-        for train_end in tqdm(date_range, desc=f"{location}-{species}"):
-            train_slice = slice(None, train_end)
-            train_y = full_df.loc[train_slice, "mosq_per_trap_night"]
-            train_exog = full_df.loc[train_slice, ["actual_temp", "actual_precip"]].dropna()
+        for i in tqdm(range(initial_train_rows, len(full_df) - 3), desc=f"{location}-{species}"):
+            train_df = full_df.iloc[:i]
+            future_df = full_df.iloc[i : i + 4]
+
+            train_end_date = train_df.index[-1]
+            future_dates = future_df.index.tolist()
+
+            raw_train_y = train_df["mosq_per_trap_night"]
+            train_y = np.log1p(raw_train_y)
+            train_exog = train_df[["actual_temp", "actual_precip"]].dropna()
 
             train_common_idx = train_y.index.intersection(train_exog.index)
             train_y_use = train_y.loc[train_common_idx]
@@ -135,23 +159,21 @@ for location in LOCATIONS:
 
             if len(train_y_use) < 20: 
                 continue
-            
-            horizons = [1, 2, 3, 4]
-            future_idx = [train_end + pd.Timedelta(weeks=h) for h in horizons]
 
-            if any(d not in full_df.index for d in future_idx):
-                continue
-
-            future_exog = full_df.loc[future_idx, ["avg_temp_5yr", "sum_precip_5yr"]].copy()
+            future_exog = future_df[["avg_temp_5yr", "sum_precip_5yr"]].copy()
             future_exog.columns = ["actual_temp", "actual_precip"]
 
-            # Running model
-            pred_mean, qdict, sigma_val = forecast_ucm(
-                train_y_use, train_exog_use, future_exog, steps=4, quantiles=CDC_QUANTILES_SEQ
-            )
+            try:
+                # ---> CHANGED: Pass the dynamic 's' parameter into the function
+                pred_mean, qdict, sigma_val = forecast_ucm(
+                    train_y_use, train_exog_use, future_exog, s=s, steps=4, quantiles=CDC_QUANTILES_SEQ
+                )
+            except Exception as e:
+                continue
 
             # Assembling results
-            for step_idx, (h, forecast_date) in enumerate(zip(horizons, future_idx)):
+            for step_idx, forecast_date in enumerate(future_dates):
+                h = step_idx + 1
                 qvals_h = {k: float(v[step_idx]) for k, v in qdict.items()}
                 pm, lo80, up80, lo95, up95, loiqr, upiqr = extract_summary_from_quantiles(qvals_h)
 
@@ -159,7 +181,7 @@ for location in LOCATIONS:
                     "model": "UCM",
                     "location": location,
                     "species": species,
-                    "training_date": train_end.date(),
+                    "training_date": train_end_date.date(),
                     "forecast_date": forecast_date.date(),
                     "forecast_horizon": h,
                     "forecasted_abund": float(pm),

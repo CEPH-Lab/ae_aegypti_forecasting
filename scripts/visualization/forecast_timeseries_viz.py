@@ -54,7 +54,7 @@ MODEL_COLORS = {
     'seasonal_n3': '#88419d',
     'seasonal_n4': '#6e016b',
     'naive':       '#a8ddb5',
-    'arima':       '#7bccc4',
+    'ssarimax':       '#7bccc4',
     'ucm':         '#4eb3d3',
     'ensemble':    '#08589e',
 }

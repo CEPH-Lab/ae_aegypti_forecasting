@@ -22,8 +22,14 @@ os.makedirs(PROCESSED_DATA_DIR, exist_ok=True)
 # ============================================
 np.random.seed(100)
 
-LOCATIONS = ["Keywest", "LA", "Maricopa", "Miami"]
 SPECIES = ["Aegypti"]
+
+LOCATION_CONFIG = {
+    "KeyWest":  {"s": 52, "valid_weeks": None},
+    "LA":       {"s": 33, "valid_weeks": list(range(17, 50))},  # Weeks 17 to 49
+    "Maricopa": {"s": 35, "valid_weeks": list(range(17, 52))}, # Weeks 17 to 51
+    "Miami":    {"s": 52, "valid_weeks": None},
+}
 
 # --------------------------------------------
 # USER PARAMETERS
@@ -31,7 +37,6 @@ SPECIES = ["Aegypti"]
 MIN_YEARS_TRAIN = 2          # Start forecasting after 2 years of history
 FORECAST_HORIZONS = [1, 2, 3, 4]
 ROLLING_N = 4                # Average of past 'n' weeks
-SEASONAL_PERIOD = 52         # Weekly data
 NUM_SIMULATIONS = 1000       # Number of Monte Carlo trajectories
 
 def qcol(q: float) -> str:
@@ -40,23 +45,20 @@ def qcol(q: float) -> str:
 # ============================================
 # FORECASTING FUNCTION
 # ============================================
-def forecast_at_origin(df, origin_date, location, species):
-    
-    # 1. Training window: data strictly up to origin_date
-    training_df = df.loc[:origin_date].copy()
+def forecast_at_origin(training_df, future_dates, s, location, species):
 
     # Safety check: Need at least 2 full cycles (104 weeks) + a buffer
-    if len(training_df) < (2 * SEASONAL_PERIOD):
+    if len(training_df) < (2 * s):
         return []
 
     # 2. Running decomposition
     try:
         decomp = seasonal_decompose(
             training_df['mosq_per_trap_night'].dropna(),
-            model='additive',
-            period=SEASONAL_PERIOD,
-            two_sided=False, 
-            extrapolate_trend='freq'
+            model = 'additive',
+            period = s,
+            two_sided = False, 
+            extrapolate_trend = 'freq'
         )
     except ValueError:
         return []
@@ -87,9 +89,10 @@ def forecast_at_origin(df, origin_date, location, species):
     current_level_t = last_n_values.mean()
 
     # Current seasonality
+    origin_date = training_df.index[-1]
     week_t = int(origin_date.isocalendar().week)
     if week_t not in seasonal_map:
-        week_t = 52 if week_t >= 53 else 1 
+        week_t = list(seasonal_map.keys())[0] 
     seasonality_t = seasonal_map[week_t]
 
     rows = []
@@ -100,7 +103,6 @@ def forecast_at_origin(df, origin_date, location, species):
             return float(seasonal_map[wk])
         return float(seasonal_map.get(1, 0.0))
 
-    future_dates = [origin_date + pd.Timedelta(weeks=h) for h in FORECAST_HORIZONS]
     S0 = get_season(int(origin_date.isocalendar().week))
     S_future = [get_season(int(d.isocalendar().week)) for d in future_dates]
 
@@ -166,7 +168,7 @@ def forecast_at_origin(df, origin_date, location, species):
 # ============================================
 # MAIN LOOP
 # ============================================
-for location in LOCATIONS:
+for location, config in LOCATION_CONFIG.items():
     for species in SPECIES:
         print(f"\n-> Dynamic Rolling Forecast (n={ROLLING_N}) for {location} - {species}")
 
@@ -183,29 +185,55 @@ for location in LOCATIONS:
 
         df["date"] = pd.to_datetime(df["date"])
         df = df.sort_values("date").set_index("date")
+        df.index = df.index.to_period("W-SUN").end_time.normalize()
+
+        # Expand to full calendar
+        full_index = pd.date_range(start=df.index.min(), end=df.index.max(), freq="W-SUN")
+        df = df.reindex(full_index)
         
-        # Linear interpolation to fill missing data
-        df = df.asfreq("W-SUN") 
-        df['mosq_per_trap_night'] = df['mosq_per_trap_night'].interpolate(method='linear')
+        # Filter out the winter weeks
+        valid_weeks = config["valid_weeks"]
+        if valid_weeks is not None:
+            weeks_idx = df.index.isocalendar().week
+            df = df[weeks_idx.isin(valid_weeks)]
 
-        if df['mosq_per_trap_night'].dropna().empty:
-            continue
+        iso_years = df.index.isocalendar().year
+        df['mosq_per_trap_night'] = (
+            df.groupby(iso_years)['mosq_per_trap_night']
+            .transform(lambda x: x.interpolate(method='linear'))
+        )
 
-        first_date = df.index.min()
-        last_date = df.index.max()
-        
-        initial_train_end = first_date + pd.DateOffset(years=MIN_YEARS_TRAIN)
-        last_possible_origin = last_date - pd.Timedelta(weeks=max(FORECAST_HORIZONS))
+        # Determine dynamic training size
+        s = config["s"]
+        initial_train_rows = MIN_YEARS_TRAIN * s
 
-        if initial_train_end > last_possible_origin:
+        if len(df) < initial_train_rows + max(FORECAST_HORIZONS):
             print("  Not enough data history.")
             continue
 
-        origin_dates = pd.date_range(start=initial_train_end, end=last_possible_origin, freq="W-SUN")
         all_forecast_rows = []
+
         
-        for i, origin_date in enumerate(origin_dates):
-            rows = forecast_at_origin(df, origin_date, location, species)
+        for i in range(initial_train_rows, len(df) - max(FORECAST_HORIZONS) + 1):
+            
+            training_df = df.iloc[:i].copy()
+            future_df = df.iloc[i : i + max(FORECAST_HORIZONS)]
+            future_dates = future_df.index.tolist()
+
+            rows = forecast_at_origin(
+                training_df=training_df, 
+                future_dates=future_dates, 
+                s=s, 
+                location=location, 
+                species=species
+            )
+            
+            # Attach truth data after forecast is generated
+            for row in rows:
+                f_date = pd.to_datetime(row["forecast_date"])
+                if f_date in df.index:
+                    row["observed_abund"] = df.loc[f_date, "mosq_per_trap_night"]
+                    
             all_forecast_rows.extend(rows)
 
         print(f"  Done. Generated {len(all_forecast_rows)} forecasts.")
