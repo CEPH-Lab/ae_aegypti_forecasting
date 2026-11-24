@@ -25,7 +25,7 @@ COLORS = {
     'seasonal_n2': '#8c6bb1',
     'seasonal_n3': '#88419d',
     'seasonal_n4': '#6e016b',
-    'sarimax': '#7bccc4',
+    'ssarimax': '#7bccc4',
     'ucm': '#4eb3d3',
     'ensemble': '#08589e',
     'naive': '#d7301f',
@@ -197,7 +197,7 @@ if __name__ == '__main__':
     # STL1, STL2, STL3, STL4, SARIMAX, UCM models models plot
     plot_mosquito_snapshots(
         date_range=['2021-01-01', '2021-12-31'],
-        models=['seasonal_n1', 'seasonal_n2', 'seasonal_n3', 'seasonal_n4', 'sarimax', 'ucm'],
+        models=['seasonal_n1', 'seasonal_n2', 'seasonal_n3', 'seasonal_n4', 'ssarimax', 'ucm'],
         intervals=[95],
         location='miami',
         species='aegypti',
@@ -207,7 +207,7 @@ if __name__ == '__main__':
     ## MARICOPA
     # Ensemble plot
     plot_mosquito_snapshots(
-        date_range=['2021-01-01', '2021-12-31'],
+        date_range=['2021-05-01', '2021-12-31'],
         models=['ensemble'],
         intervals=[50, 95],
         location='maricopa',
@@ -217,7 +217,7 @@ if __name__ == '__main__':
 
     # Naive and Seasonal Naive models plot
     plot_mosquito_snapshots(
-        date_range=['2021-01-01', '2021-12-31'],
+        date_range=['2021-05-01', '2021-12-31'],
         models=['naive', 'seasonal_naive'],
         intervals=[95],
         location='maricopa',
@@ -227,8 +227,8 @@ if __name__ == '__main__':
 
     # STL1, STL2, STL3, STL4, SARIMAX, UCM models models plot
     plot_mosquito_snapshots(
-        date_range=['2021-01-01', '2021-12-31'],
-        models=['seasonal_n1', 'seasonal_n2', 'seasonal_n3', 'seasonal_n4', 'sarimax', 'ucm'],
+        date_range=['2021-05-01', '2021-12-31'],
+        models=['seasonal_n1', 'seasonal_n2', 'seasonal_n3', 'seasonal_n4', 'ssarimax', 'ucm'],
         intervals=[95],
         location='maricopa',
         species='aegypti',
