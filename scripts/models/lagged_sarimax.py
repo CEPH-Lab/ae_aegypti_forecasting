@@ -32,10 +32,10 @@ ARIMA_ORDER = (1, 1, 2)
 LAGS = [0, 1, 2, 3]
 
 LOCATION_CONFIG = {
-#    "KeyWest":  {"s": 52, "valid_weeks": None},
+    "KeyWest":  {"s": 52, "valid_weeks": None},
 #    "LA":       {"s": 33, "valid_weeks": list(range(17, 50))},
 #    "Maricopa": {"s": 35, "valid_weeks": list(range(17, 52))},
-    "Miami":    {"s": 52, "valid_weeks": None}
+#    "Miami":    {"s": 52, "valid_weeks": None}
 }
 
 def qcol(q: float) -> str:
