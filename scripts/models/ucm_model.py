@@ -164,7 +164,6 @@ for location, config in LOCATION_CONFIG.items():
             future_exog.columns = ["actual_temp", "actual_precip"]
 
             try:
-                # ---> CHANGED: Pass the dynamic 's' parameter into the function
                 pred_mean, qdict, sigma_val = forecast_ucm(
                     train_y_use, train_exog_use, future_exog, s=s, steps=4, quantiles=CDC_QUANTILES_SEQ
                 )
