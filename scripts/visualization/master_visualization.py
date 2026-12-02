@@ -35,7 +35,7 @@ COLORS = {
     'seasonal_n4': '#6e016b',
     'sarimax': '#7bccc4',
     'ucm': '#4eb3d3',
-    'ensemble': '#08589e',
+    'weighted_ensemble': '#08589e',
     'naive': '#d7301f',
     'seasonal_naive': '#fc8d59',
 }

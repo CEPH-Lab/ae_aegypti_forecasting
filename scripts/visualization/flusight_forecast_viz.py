@@ -17,7 +17,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 sys.path.append(BASE_DIR)
 
 MASTER_FILE = os.path.join(BASE_DIR, 'data', 'processed', 'all_models_master.csv')
-DEFAULT_OUTPUT = os.path.join(BASE_DIR, 'visualization', '3_Flusight_TimeSeries')
+DEFAULT_OUTPUT = os.path.join(BASE_DIR, 'visualization', '5_Flusight_TimeSeries')
 
 # --- CUSTOM COLOR SCHEME ---
 COLORS = {
@@ -25,9 +25,10 @@ COLORS = {
     'seasonal_n2': '#8c6bb1',
     'seasonal_n3': '#88419d',
     'seasonal_n4': '#6e016b',
-    'ssarimax': '#7bccc4',
-    'ucm': '#4eb3d3',
-    'ensemble': '#08589e',
+    'sarimax': '#7bccc4',
+    'ucm': '#a8ddb5',
+    'equal_ensemble': '#4eb3d3',
+    'weighted_ensemble': '#08589e',
     'naive': '#d7301f',
     'seasonal_naive': '#fc8d59'
 }
@@ -88,9 +89,9 @@ def plot_mosquito_snapshots(
             line_length = 5 
             
             plt.vlines(x=origin_dt, 
-                       ymin=y_val - (line_length / 2), 
-                       ymax=y_val + (line_length / 2), 
-                       color='black', linestyle='--', linewidth=1.5, zorder=1)
+                       ymin = max(0, y_val - (line_length / 2)), 
+                       ymax = y_val + (line_length / 2), 
+                       color = 'black', linestyle = '--', linewidth = 1.5, zorder = 1)
 
         for mod_idx, model_name in enumerate(models):
             # Filter for specific model trajectory starting from this origin
@@ -133,6 +134,7 @@ def plot_mosquito_snapshots(
     plt.ylabel("Number of collected Ae. aegypti per trap night")
     plt.xlabel("")
     plt.xlim(pd.to_datetime(date_range[0]), pd.to_datetime(date_range[1]))
+    plt.ylim(bottom = 0)
     
     # Centered month labels
     ax = plt.gca()
@@ -177,7 +179,7 @@ if __name__ == '__main__':
     #Ensemble plot
     plot_mosquito_snapshots(
         date_range=['2021-01-01', '2021-12-31'],
-        models=['ensemble'],
+        models=['equal_ensemble', 'weighted_ensemble'],
         intervals=[50, 95],
         location='miami',
         species='aegypti',
@@ -197,7 +199,7 @@ if __name__ == '__main__':
     # STL1, STL2, STL3, STL4, SARIMAX, UCM models models plot
     plot_mosquito_snapshots(
         date_range=['2021-01-01', '2021-12-31'],
-        models=['seasonal_n1', 'seasonal_n2', 'seasonal_n3', 'seasonal_n4', 'ssarimax', 'ucm'],
+        models=['seasonal_n1', 'seasonal_n2', 'seasonal_n3', 'seasonal_n4', 'sarimax', 'ucm'],
         intervals=[95],
         location='miami',
         species='aegypti',
@@ -208,11 +210,11 @@ if __name__ == '__main__':
     # Ensemble plot
     plot_mosquito_snapshots(
         date_range=['2021-05-01', '2021-12-31'],
-        models=['ensemble'],
+        models=['equal_ensemble', 'weighted_ensemble'],
         intervals=[50, 95],
         location='maricopa',
         species='aegypti',
-        forecast_origins=['2021-01-24', '2021-04-04', '2021-05-16', '2021-06-20', '2021-07-25', '2021-08-22', '2021-10-03', '2021-11-21']
+        forecast_origins=['2021-05-16', '2021-06-20', '2021-07-25', '2021-08-29', '2021-10-03', '2021-11-21']
     )
 
     # Naive and Seasonal Naive models plot
@@ -222,15 +224,15 @@ if __name__ == '__main__':
         intervals=[95],
         location='maricopa',
         species='aegypti',
-        forecast_origins=['2021-01-24', '2021-04-04', '2021-05-16', '2021-06-20', '2021-07-25', '2021-08-22', '2021-10-03', '2021-11-21']
+        forecast_origins=['2021-05-16', '2021-06-20', '2021-07-25', '2021-08-29', '2021-10-03', '2021-11-21']
     )
 
     # STL1, STL2, STL3, STL4, SARIMAX, UCM models models plot
     plot_mosquito_snapshots(
         date_range=['2021-05-01', '2021-12-31'],
-        models=['seasonal_n1', 'seasonal_n2', 'seasonal_n3', 'seasonal_n4', 'ssarimax', 'ucm'],
+        models=['seasonal_n1', 'seasonal_n2', 'seasonal_n3', 'seasonal_n4', 'sarimax', 'ucm'],
         intervals=[95],
         location='maricopa',
         species='aegypti',
-        forecast_origins=['2021-01-24', '2021-04-04', '2021-05-16', '2021-06-20', '2021-07-25', '2021-08-22', '2021-10-03', '2021-11-21']
+        forecast_origins=['2021-05-16', '2021-06-20', '2021-07-25', '2021-08-29', '2021-10-03', '2021-11-21']
     )

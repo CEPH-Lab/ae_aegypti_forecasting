@@ -16,7 +16,7 @@ warnings.simplefilter(action='ignore', category=FutureWarning)
 
 BASE_DIR    = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MASTER_FILE = os.path.join(BASE_DIR, 'data', 'processed', 'all_models_master.csv')
-BASE_OUTPUT = os.path.join(BASE_DIR, 'visualization', '4_Forecast_TimeSeries')
+BASE_OUTPUT = os.path.join(BASE_DIR, 'visualization', '6_Forecast_TimeSeries')
 
 plt.rcParams['font.family']      = 'sans-serif'
 plt.rcParams['font.sans-serif']  = ['Myriad Pro', 'Arial', 'DejaVu Sans']
@@ -54,9 +54,9 @@ MODEL_COLORS = {
     'seasonal_n3': '#88419d',
     'seasonal_n4': '#6e016b',
     'naive':       '#a8ddb5',
-    'ssarimax':       '#7bccc4',
+    'sarimax':       '#7bccc4',
     'ucm':         '#4eb3d3',
-    'ensemble':    '#08589e',
+    'weighted_ensemble':    '#08589e',
 }
 
 
