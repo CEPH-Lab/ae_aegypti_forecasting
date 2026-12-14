@@ -170,28 +170,7 @@ def plot_mosquito_snapshots(
 # ========================================================
 if __name__ == '__main__':
 
-    # ## MIAMI ##
-    # #Ensemble plot
-    # plot_mosquito_snapshots(
-    #     date_range=['2021-01-01', '2021-12-31'],
-    #     models=['ensemble'],
-    #     intervals=[50, 95],
-    #     location='miami',
-    #     species='aegypti',
-    #     forecast_origins=['2021-01-24', '2021-04-04', '2021-05-30', '2021-07-18', '2021-09-26', '2021-11-28']
-    # )
-
-    # # Naive and Seasonal Naive models plot
-    # plot_mosquito_snapshots(
-    #     date_range=['2021-01-01', '2021-12-31'],
-    #     models=['naive', 'seasonal_naive'],
-    #     intervals=[95],
-    #     location='miami',
-    #     species='aegypti',
-    #     forecast_origins=['2021-01-24', '2021-04-04', '2021-05-30', '2021-07-18', '2021-09-26', '2021-11-28']
-    # )
-
-    # BEST SDM, SARIMAX, UCM models for Miami plot
+    # Naive, SDM, SARIMAX, UCM, Ensemble models for Miami plot
     plot_mosquito_snapshots(
         date_range=['2021-01-01', '2021-12-31'],
         models=['naive', 'sdm', 'sarimax', 'ucm', 'ensemble'],
@@ -200,34 +179,3 @@ if __name__ == '__main__':
         species='aegypti',
         forecast_origins=['2021-01-24', '2021-04-04', '2021-05-30', '2021-07-25', '2021-09-26', '2021-11-28']
     )
-
-    # ## MARICOPA
-    # # Ensemble plot
-    # plot_mosquito_snapshots(
-    #     date_range=['2021-05-01', '2021-12-31'],
-    #     models=['ensemble'],
-    #     intervals=[50, 95],
-    #     location='maricopa',
-    #     species='aegypti',
-    #     forecast_origins=['2021-05-16', '2021-06-20', '2021-07-25', '2021-08-29', '2021-10-03', '2021-11-21']
-    # )
-
-    # # Naive and Seasonal Naive models plot
-    # plot_mosquito_snapshots(
-    #     date_range=['2021-05-01', '2021-12-31'],
-    #     models=['naive', 'seasonal_naive'],
-    #     intervals=[95],
-    #     location='maricopa',
-    #     species='aegypti',
-    #     forecast_origins=['2021-05-16', '2021-06-20', '2021-07-25', '2021-08-29', '2021-10-03', '2021-11-21']
-    # )
-
-    ## SDM1, SDM2, SDM3, SDM4, SARIMAX, UCM models models plot
-    # plot_mosquito_snapshots(
-    #     date_range=['2021-05-01', '2021-12-31'],
-    #     models=['naive', 'seasonal_n2', 'sarimax', 'ucm', 'ensemble'],
-    #     intervals=[95],
-    #     location='maricopa',
-    #     species='aegypti',
-    #     forecast_origins=['2021-05-16', '2021-06-20', '2021-07-25', '2021-08-29', '2021-10-03', '2021-11-21']
-    # )

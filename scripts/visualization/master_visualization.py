@@ -154,9 +154,7 @@ def plot_rel_snaive_wis_heatmap(df, species_target, save_dir):
 # =========================================================
 # 3 & 4. WEEKLY ABUNDANCE + WEEKLY rWIS HEATMAPS
 # =========================================================
-# =========================================================
-# 3 & 4. WEEKLY ABUNDANCE + WEEKLY rWIS HEATMAPS
-# =========================================================
+
 def _plot_rel_wis_per_week(df, baseline_model, species_target, save_dir, filename):
     df = df.copy()
     df['Week'] = df['forecast_date'].dt.isocalendar().week.astype(int)
