@@ -71,139 +71,6 @@ def get_oos_spans(all_weeks, valid_weeks_set):
     return spans
 
 
-def plot_chronological_rwis_by_horizon(df, baseline_model, species_target, save_dir):
-    """
-    For each location, creates a 5-row vertical figure across all chronological weeks:
-      Row 0: Raw abundance time series (with gray out-of-season blocks)
-      Rows 1-4: Chronological weekly rWIS heatmaps for Horizons 1, 2, 3, and 4
-    """
-    os.makedirs(save_dir, exist_ok=True)
-    df = df.copy()
-    df['forecast_date'] = df['forecast_date'].dt.to_period('W-SUN').dt.end_time.dt.normalize()
-
-    # 1. Compute rWIS per location, model, horizon, and exact forecast_date
-    weekly_wis = (
-        df.groupby(['location', 'model', 'forecast_horizon', 'forecast_date'])['WIS']
-        .mean()
-        .reset_index()
-    )
-
-    baseline_df = (
-        weekly_wis[weekly_wis['model'] == baseline_model][['location', 'forecast_horizon', 'forecast_date', 'WIS']]
-        .rename(columns={'WIS': 'baseline_WIS'})
-    )
-
-    plot_df = weekly_wis.merge(baseline_df, on=['location', 'forecast_horizon', 'forecast_date'], how='left')
-    plot_df['Relative_WIS'] = (plot_df['WIS'] / (plot_df['baseline_WIS'] + 1e-5)).clip(upper=2.0)
-    plot_df = plot_df[plot_df['model'].isin(CUSTOM_MODEL_ORDER)].dropna(subset=['Relative_WIS'])
-
-    cmap = sns.diverging_palette(240, 15, s=90, l=50, as_cmap=True)
-    baseline_label = 'Naive' if baseline_model == 'naive' else 'Seasonal Naive'
-
-    # 2. Generate one chronological figure per location
-    for loc in LOCATIONS:
-        loc_df = plot_df[plot_df['location'] == loc]
-        if loc_df.empty:
-            continue
-
-        # Continuous weekly timeline spanning the location's full forecast period
-        all_weeks = pd.date_range(
-            start=loc_df['forecast_date'].min(),
-            end=loc_df['forecast_date'].max(),
-            freq='W-SUN'
-        )
-        n_weeks = len(all_weeks)
-        oos_spans = get_oos_spans(all_weeks, VALID_WEEKS[loc])
-
-        # Scale width to timeline length so long series stay readable
-        fig_width = min(42, max(16, n_weeks * 0.06))
-        fig = plt.figure(figsize=(fig_width, 10))
-        gs = gridspec.GridSpec(5, 1, height_ratios=[1.4, 1, 1, 1, 1], hspace=0.22)
-
-        # Year-start tick positions for the bottom axis
-        year_ticks = []
-        year_labels = []
-        seen_years = set()
-        for idx, d in enumerate(all_weeks):
-            if d.year not in seen_years:
-                seen_years.add(d.year)
-                year_ticks.append(idx + 0.5)
-                year_labels.append(str(d.year))
-
-        # --- TOP PANEL: Chronological Raw Abundance Time Series ---
-        ax_ts = fig.add_subplot(gs[0])
-        abund_series = load_raw_abundance_chronological(loc, BASE_DIR, all_weeks)
-
-        # Mask out-of-season weeks so lines don't bridge across gray winter blocks
-        if VALID_WEEKS[loc] is not None:
-            oos_mask = [d.isocalendar().week not in VALID_WEEKS[loc] for d in all_weeks]
-            abund_series = abund_series.mask(oos_mask)
-
-        x_centers = np.arange(n_weeks) + 0.5
-        ax_ts.plot(x_centers, abund_series.values, color='black', linewidth=1.4, zorder=5)
-
-        # Gray out-of-season blocks on time series
-        for start, width in oos_spans:
-            ax_ts.axvspan(start, start + width, facecolor='#D3D3D3', edgecolor='none', alpha=1.0, zorder=10)
-
-        ax_ts.set_title(
-            f"{loc.upper()} — Chronological Weekly rWIS by Horizon (vs. {baseline_label})",
-            fontweight='bold', fontsize=16, pad=12
-        )
-        ax_ts.set_xlim(0, n_weeks)
-        ax_ts.tick_params(labelbottom=False, bottom=False)
-        ax_ts.set_xticks([])
-        ax_ts.set_ylabel('Abundance', fontsize=11)
-        ax_ts.grid(True, alpha=0.25, linestyle='--')
-
-        # --- PANELS 1-4: Horizon 1 to Horizon 4 Chronological Heatmaps ---
-        for h in [1, 2, 3, 4]:
-            ax_hm = fig.add_subplot(gs[h])
-            subset = (
-                loc_df[loc_df['forecast_horizon'] == h]
-                .pivot(index='model', columns='forecast_date', values='Relative_WIS')
-                .reindex(index=CUSTOM_MODEL_ORDER, columns=all_weeks)
-            )
-
-            sns.heatmap(
-                subset, ax=ax_hm, cmap=cmap, center=1.0, vmin=0.6, vmax=1.4,
-                annot=False, cbar=False
-            )
-
-            # Matching gray out-of-season blocks on each heatmap
-            for start, width in oos_spans:
-                ax_hm.add_patch(
-                    plt.Rectangle(
-                        (start, 0), width, len(CUSTOM_MODEL_ORDER),
-                        facecolor='#D3D3D3', edgecolor='#D3D3D3', zorder=100
-                    )
-                )
-
-            ax_hm.set_title(f"Horizon {h}", fontweight='bold', fontsize=12, loc='left', pad=4)
-            ax_hm.set_yticklabels([m.upper() for m in CUSTOM_MODEL_ORDER], rotation=0, fontsize=9)
-            ax_hm.set_ylabel('')
-
-            if h < 4:
-                ax_hm.tick_params(labelbottom=False, bottom=False)
-                ax_hm.set_xlabel('')
-            else:
-                ax_hm.set_xticks(year_ticks)
-                ax_hm.set_xticklabels(year_labels, rotation=0, fontsize=11)
-                ax_hm.set_xlabel('Year', fontsize=12)
-
-        # Shared horizontal colorbar at the top
-        fig.subplots_adjust(top=0.90)
-        cbar_ax = fig.add_axes([0.35, 0.94, 0.3, 0.012])
-        norm = plt.Normalize(vmin=0.6, vmax=1.4)
-        sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
-        fig.colorbar(sm, cax=cbar_ax, orientation='horizontal', label=f'rWIS vs. {baseline_label} (Blue < 1 is Better)')
-
-        save_path = os.path.join(save_dir, f"{loc}_{species_target}_rel_{baseline_model}_chronological_by_horizon.pdf")
-        plt.savefig(save_path, bbox_inches='tight', dpi=300)
-        plt.close()
-        print(f"Saved: {save_path}")
-
-
 def plot_pct_weeks_better_heatmap(df, baseline_model, species_target, save_dir):
     """
     2x2 grid where each sub-heatmap is a location.
@@ -294,7 +161,7 @@ def plot_pct_weeks_better_heatmap(df, baseline_model, species_target, save_dir):
         fontsize=22, fontweight='bold', labelpad=10
     )
     cbar.ax.xaxis.set_label_position('top')
-    save_path = os.path.join(save_dir, f"pct_weeks_better_than_{baseline_model}_{species_target}.png")
+    save_path = os.path.join(save_dir, f"pct_weeks_better_than_{baseline_model}_{species_target}.pdf")
     plt.savefig(save_path, dpi=300, bbox_inches='tight', pad_inches=0.45)
     plt.close()
     print(f"Saved: {save_path}")
@@ -312,28 +179,12 @@ all_needed_models = ACTIVE_MODELS + ['naive', 'seasonal_naive']
 df_filtered = df[df['model'].isin(all_needed_models)].copy()
 
 for species_name, species_df in df_filtered.groupby('species'):
-    print(f"\nGenerating Chronological Horizon Heatmaps (vs. Naive) for {species_name}...")
-    plot_chronological_rwis_by_horizon(
-        species_df,
-        baseline_model='naive',
-        species_target=species_name,
-        save_dir=os.path.join(BASE_OUTPUT, "9_Rel_Naive_WIS_Chronological_By_Horizon")
-    )
-
-    print(f"\nGenerating Chronological Horizon Heatmaps (vs. Seasonal Naive) for {species_name}...")
-    plot_chronological_rwis_by_horizon(
-        species_df,
-        baseline_model='seasonal_naive',
-        species_target=species_name,
-        save_dir=os.path.join(BASE_OUTPUT, "10_Rel_SNaive_WIS_Chronological_By_Horizon")
-    )
-
     print(f"\nGenerating % Weeks Better Than Naive Heatmap for {species_name}...")
     plot_pct_weeks_better_heatmap(
         species_df,
         baseline_model='naive',
         species_target=species_name,
-        save_dir=os.path.join(BASE_OUTPUT, "11_Pct_Weeks_Better_Than_Naive")
+        save_dir=os.path.join(BASE_OUTPUT, "9_Pct_Weeks_Better_Than_Naive")
     )
 
     print(f"\nGenerating % Weeks Better Than Seasonal Naive Heatmap for {species_name}...")
@@ -341,7 +192,7 @@ for species_name, species_df in df_filtered.groupby('species'):
         species_df,
         baseline_model='seasonal_naive',
         species_target=species_name,
-        save_dir=os.path.join(BASE_OUTPUT, "12_Pct_Weeks_Better_Than_SNaive")
+        save_dir=os.path.join(BASE_OUTPUT, "10_Pct_Weeks_Better_Than_SNaive")
     )
 
 print("\nAll chronological horizon heatmaps generated.")
