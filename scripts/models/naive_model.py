@@ -193,6 +193,6 @@ for location, config in LOCATION_CONFIG.items():
             print(" Calculating WIS and Coverage metrics...")
             scored_df = calculate_row_metrics(forecast_df)
 
-            out_fp = os.path.join(PROCESSED_DATA_DIR, f"newnaive_{location.lower()}_{species.lower()}_forecast_scored.csv")
+            out_fp = os.path.join(PROCESSED_DATA_DIR, f"naive_{location.lower()}_{species.lower()}_forecast_scored.csv")
             scored_df.to_csv(out_fp, index=False)
             print(f" Saved scored file: {out_fp}")
