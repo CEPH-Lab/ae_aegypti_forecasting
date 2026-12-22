@@ -49,7 +49,7 @@ Probabilistic short-term forecasting of *Aedes aegypti* mosquito abundance (mosq
 ## Project structure
 
 ```
-mosq_aegypti_forecasting/
+ae_aegypti_forecasting/
 │
 ├── data/
 │   ├── raw/                                  # Original input data (never modified)
