@@ -1,354 +1,372 @@
-# Mosquito Abundance Forecasting — *Aedes aegypti*
+# Mosquito Abundance Forecasting - *Aedes aegypti*
 
-Probabilistic short-term forecasting of *Aedes aegypti* mosquito abundance (mosquitoes per trap night) across four US locations: **Miami**, **Key West**, **Los Angeles**, and **Maricopa**. Models produce weekly quantile forecasts at 1–4 week horizons, evaluated with WIS, sMAPE, and interval coverage.
-
----
+Probabilistic short-term forecasting of *Aedes aegypti* mosquito abundance (mosquitoes per trap night) across four US locations: **Miami**, **Key West**, **Los Angeles**, and **Maricopa**. Models produce weekly quantile forecasts at 1-4 week horizons, evaluated with WIS (and its decomposition), sMAPE, and interval coverage.
 
 ## Table of Contents
 
 1. [Project structure](#project-structure)
+
 2. [Data](#data)
-3. [Configuration files](#configuration-files)
-4. [Running the pipeline](#running-the-pipeline)
-   - [Step 1 — Naive model](#step-1--naive-model)
-   - [Step 2 — Format naive output](#step-2--format-naive-output)
-   - [Step 3 — STL models](#step-3--seasonal-models)
-   - [Step 4 — SARIMAX model](#step-4--sarimax-model)
-   - [Step 5 — UCM model](#step-5--ucm-model)
-   - [Step 6 — Ensemble](#step-6--ensemble)
-   - [Step 7 — Score tabulation](#step-7--score-tabulation)
-   - [Step 8 — Visualization](#step-8--visualization)
+
+3. [Running the pipeline](#running-the-pipeline)
+
+   * [Step 1 - Naive model](#step-1---naive-model)
+
+   * [Step 2 - Seasonal naive model](#step-2---seasonal-naive-model)
+
+   * [Step 3 - Scrape NOAA weather data](#step-3---scrape-noaa-weather-data)
+
+   * [Step 4 - Lagged SARIMAX models](#step-4---lagged-sarimax-models)
+
+   * [Step 5 - SARIMAX lag score tabulation](#step-5---sarimax-lag-score-tabulation)
+
+   * [Step 6 - Lagged UCM models](#step-6---lagged-ucm-models)
+
+   * [Step 7 - UCM lag score tabulation](#step-7---ucm-lag-score-tabulation)
+
+   * [Step 8 - SDM models](#step-8---sdm-models)
+
+   * [Step 9 - SDM score comparison](#step-9---sdm-score-comparison)
+
+   * [Step 10 - Select best models and build ensemble](#step-10---select-best-models-and-build-ensemble)
+
+   * [Step 11 - Overall score tabulation](#step-11---overall-score-tabulation)
+
+   * [Step 12 - WIS component decomposition](#step-12---wis-component-decomposition)
+
+   * [Step 13 - Visualization](#step-13---visualization)
+
+4. [Optional residual diagnostics](#optional-residual-diagnostics)
+
 5. [Output files at a glance](#output-files-at-a-glance)
+
 6. [Scoring metrics](#scoring-metrics)
+
 7. [Dependencies](#dependencies)
 
----
+8. [Citation](#citation)
 
 ## Project structure
 
 ```
 mosq_aegypti_forecasting/
 │
-├── configs/                          # Per-location parameter files (*.in)
-│   ├── keywest_aegypti.in
-│   ├── la_aegypti.in
-│   ├── maricopa_aegypti.in
-│   └── miami_aegypti.in
-│
 ├── data/
-│   ├── raw/                          # Original input data (never modified)
+│   ├── raw/                                  # Original input data (never modified)
 │   │   ├── KeyWest/
 │   │   ├── LA/
 │   │   ├── Maricopa/
 │   │   └── Miami/
-│   │       ├── *.Aegypti.csv         # Mosquito counts (date, mosq_per_trap_night)
-│   │       └── weekly_weather_*.csv  # Temperature & precipitation
-│   ├── interim/                      # Naive model raw output (before scoring)
-│   ├── processed/                    # Scored forecast CSVs for every model
-│   └── scores/                       # Final aggregated score comparison tables
+│   │       ├── <Location>.Aegypti.csv        # Mosquito counts (date, mosq_per_trap_night)
+│   │       └── weekly_weather_<Location>.csv # Scraped NOAA temperature & precipitation
+│   ├── processed/                            # Scored forecast CSVs for every model
+│   │   ├── sarimax_lags/                     # All lagged SARIMAX candidate runs
+│   │   ├── sdm_models/                       # All SDM candidate runs
+│   │   ├── ucm_lags/                         # All lagged UCM candidate runs
+│   │   ├── <model>_<location>_aegypti_forecast_scored.csv
+│   │   └── all_models_master.csv             # Combined master file (all best models + ensemble)
+│   └── scores/                               # Aggregated evaluation and comparison tables
+│       ├── sarimax_lags/                     # SARIMAX lag selection tables
+│       ├── sdm_best/                         # SDM model selection tables
+│       ├── ucm_lags/                         # UCM lag selection tables
+│       ├── wis_components/                   # WIS decomposition tables
+│       └── <location>_aegypti_comparison.csv # Final per-location comparison tables
 │
 ├── scripts/
 │   ├── models/
-│   │   ├── baseline_sweep_dates.py   # Naive baseline model
-│   │   ├── seasonal_model.py         # STL models
-│   │   ├── sarimax_model.py          # SARIMAX model
-│   │   ├── ucm_model.py              # Unobserved Components Model
-│   │   └── ensemble_model.py         # Ensemble aggregation (mean quantiles)
-│   ├── processing/
-│   │   └── format_naive_output.py    # Converts naive interim output to standard schema
+│   │   ├── naive_model.py                    # Step 1: Naive baseline
+│   │   ├── seasonal_naive.py                 # Step 2: Seasonal naive baseline
+│   │   ├── lagged_sarimax.py                 # Step 4: Lagged SARIMAX candidates
+│   │   ├── lagged_ucm.py                     # Step 6: Lagged UCM candidates
+│   │   ├── sdm_model.py                      # Step 8: SDM candidates
+│   │   ├── best_sarimax_model.py             # Step 10: Copy/select best SARIMAX per location
+│   │   ├── best_ucm_model.py                 # Step 10: Copy/select best UCM per location
+│   │   ├── best_sdm.py                       # Step 10: Copy/select best SDM per location
+│   │   ├── ensemble_models.py                # Step 10: Build ensemble & all_models_master.csv
+│   │   ├── sarimax_model_errors.py           # Optional: SARIMAX residual diagnostics
+│   │   ├── ucm_model_errors.py               # Optional: UCM residual diagnostics
+│   │   └── sdm_model_errors.py               # Optional: SDM residual diagnostics
+│   ├── weather_data_scripts/
+│   │   └── noaa_weather_scrape.py            # Step 3: Scrape NOAA weather data
 │   ├── score_comparison/
-│   │   └── score_tabulation.py       # Builds per-location score comparison tables
-│   └── visualization/
-│       ├── master_visualization.py   # Diagnostic plots, WIS heatmaps, summary figures
-│       ├── forecast_timeseries_viz.py # Time series plots with prediction intervals
-│       └── flusight_forecast_viz.py  # FluSight-style forecast visualizations
+│   │   ├── sarimax_lag_score_tabulation.py   # Step 5: Compare SARIMAX lag combinations
+│   │   ├── ucm_lag_score_tabulation.py       # Step 7: Compare UCM lag combinations
+│   │   ├── sdm_score_comparison.py           # Step 9: Compare SDM variants
+│   │   ├── all_models_score_tabulation.py    # Step 11: Overall model comparison tables
+│   │   └── wis_components.py                 # Step 12: WIS component decomposition
+│   └── visualization/                        # Step 13: Plotting scripts
 │
-├── rtrend_tools/                     # Core forecasting library (trajectory synthesis, scoring)
-├── toolbox/                          # Utilities (config parsing, file I/O)
-├── utils/
-│   └── scoring_logic.py              # WIS, sMAPE, and coverage calculations
-├── visualization/
-│   └── plots_master/                 # All generated figures (PDF + PNG)
+├── rtrend_tools/                             # Core forecasting library
+├── toolbox/                                  # Shared utilities
+├── utils/                                    # Scoring logic and helpers
+├── visualization/                            # All generated figures (PDF + PNG)
+├── .gitattributes
+├── .gitignore
+├── README.md
 └── setup.py
-```
 
----
+```
 
 ## Data
 
 Raw data lives in `data/raw/<Location>/`. **Do not edit files in `data/raw/`.**
 
-| File pattern | Contents |
-|---|---|
-| `<Location>.Aegypti.csv` | Weekly mosquito counts per trap — columns: `date`, `mosq_per_trap_night` |
-| `weekly_weather_<location>.csv` | Weekly temperature and precipitation (used as exogenous variables by SARIMAX and UCM) |
+| File pattern | Contents | 
+| ----- | ----- | 
+| `<Location>.Aegypti.csv` | Weekly mosquito counts per trap - columns: `date`, `mosq_per_trap_night` | 
+| `weekly_weather_<Location>.csv` | Weekly temperature and precipitation (generated in Step 3 and used as exogenous variables by SARIMAX and UCM) | 
 
-Data spans from:
-KeyWest: 2010 - 2020;
-LA: 2018 - 2021;
-Maricopa: 2014 - 2021;
-Miami: 2017 - 2024;
-Time series are pre-processed inside each model script (linear interpolation, frequency alignment to ISO weeks).
+Data spans:
 
----
+* **KeyWest:** 2010 - 2020 (all weeks, s = 52)
 
-## Configuration files
+* **LA:** 2018 - 2021 (active season: weeks 17 - 49, s = 33)
 
-Each location has a `.in` file under `configs/`. These are key-value parameter files used by the naive model. Key parameters:
+* **Maricopa:** 2014 - 2021 (active season: weeks 17 - 51, s = 35)
 
-| Parameter | Meaning |
-|---|---|
-| `truth_data_fname` | Path to the raw mosquito CSV |
-| `use_dates_first` / `use_dates_last` | Date range over which to sweep forecast origins |
-| `nweeks_fore` | Forecast horizon in weeks (4 since we want from 1 to 4 weeks ahead forecasts) |
-| `preproc_roi_len` | Preprocessing window length in weeks (default 53) |
-| `fit_normal` | `True` -> fit week-to-week differences to a normal distribution; `False` -> use empirical values |
-| `apply_scores` | Compute WIS/sMAPE/coverage at runtime |
-| `export` | Write output CSV files |
-| `rn_num_samples` | Number of Monte Carlo trajectories (default 1000) |
-| `synth_seed` | Random seed for reproducibility |
+* **Miami:** 2017 - 2024 (all weeks, s = 52)
 
----
+Time series are pre-processed inside each model script (ISO week alignment, active-season filtering where applicable, and linear interpolation).
 
 ## Running the pipeline
 
-Run all scripts from the **repository root** so that relative paths resolve correctly. The recommended order is:
+Run all scripts from the **repository root** so that relative paths resolve correctly.
 
 ```
-Step 1 (Naive) -> Step 2 (Format naive) -> Step 3 (Seasonal) -> Step 4 (SARIMAX) -> Step 5 (UCM) -> Step 6 (Ensemble) -> Step 7 (Scores) -> Step 8 (Visualization)
+Step 1 (Naive) -> Step 2 (Seasonal Naive) -> Step 3 (Weather)
+-> Step 4-5 (SARIMAX lags & selection)
+-> Step 6-7 (UCM lags & selection)
+-> Step 8-9 (SDM variants & selection)
+-> Step 10 (Best model selection & Ensemble)
+-> Step 11 (Overall scores) -> Step 12 (WIS components) -> Step 13 (Visualization)
+
 ```
-
-Steps 2–5 are independent and can be run in any order or in parallel. Steps 6–8 each depend on the steps before them.
-
----
 
 ### Step 1 - Naive model
 
-**Script:** `scripts/models/baseline_sweep_dates.py`
+**Script:** `scripts/models/naive_model.py`
 
-The naive baseline sweeps over all forecast origin dates and generates a Monte Carlo trajectories. It must be run once per location.
+Generates the naive baseline quantile forecasts across all locations and scores them directly.
 
-```bash
-python scripts/models/baseline_sweep_dates.py configs/miami_aegypti.in    data/interim 
-python scripts/models/baseline_sweep_dates.py configs/keywest_aegypti.in  data/interim 
-python scripts/models/baseline_sweep_dates.py configs/la_aegypti.in       data/interim 
-python scripts/models/baseline_sweep_dates.py configs/maricopa_aegypti.in data/interim 
+```
+python scripts/models/naive_model.py
+
 ```
 
-Optional flags:
-
-| Flag | Default | Description |
-|---|---|---|
-| `--nweeks-fore N` | value from config | Forecast horizon in weeks |
-| `--ncpus N` | 1 | Parallel workers for the date sweep |
-| `--export True/False` | value from config | Whether to write output files |
-
-**Output location:** `data/interim/`
-
-| File | Contents |
-|---|---|
-| `<location>_aegypti_forecast.csv` | Raw quantile columns (`q0.025` … `q0.975`) plus metadata (`day_pres`, `weeks_ahead`, `truth_vals`). Not yet scored — converted in Step 2. |
-
----
-
-### Step 2 - Format naive output
-
-**Script:** `scripts/processing/format_naive_output.py`
-
-The naive model (Step 1) writes a different raw format to `data/interim/`. This script converts those files to the standard scored schema shared by all other models, merges in observed truth values from `data/raw/`, clips forecasts to ≥ 0, and computes WIS/sMAPE/coverage.
-
-```bash
-python scripts/processing/format_naive_output.py
-```
-
-**Input:** `data/interim/<location>_aegypti_forecast.csv`  
 **Output:** `data/processed/naive_<location>_aegypti_forecast_scored.csv`
 
----
+### Step 2 - Seasonal naive model
 
-### Step 3 - STL models
+**Script:** `scripts/models/seasonal_naive.py`
 
-**Script:** `scripts/models/seasonal_model.py`
-
-Applies additive seasonal decomposition (52-week period) to separate trend, seasonality, and residuals. For each forecast origin, a rolling window average sets the current level, the historical seasonal component for the target week provides a deterministic shift, and noise is sampled based on whether the forecast week falls in a high- or low-activity season. Four model variants (`SEASONAL_n1` through `n4`) are produced by varying the rolling window width.
-
-The script loops over all four locations internally — no arguments needed:
-
-```bash
-python scripts/models/seasonal_model.py
-```
-
-**Output location:** `data/processed/`
-
-| File | Contents |
-|---|---|
-| `seasonal_n1_<location>_aegypti_forecast_scored.csv` | Variant with narrowest rolling window |
-| `seasonal_n2_<location>_aegypti_forecast_scored.csv` | |
-| `seasonal_n3_<location>_aegypti_forecast_scored.csv` | |
-| `seasonal_n4_<location>_aegypti_forecast_scored.csv` | Variant with widest rolling window |
-
-Each file is already scored. Columns include:
+Generates the seasonal naive baseline quantile forecasts across all locations and scores them directly.
 
 ```
-model | location | species | training_date | forecast_date | forecast_horizon
-forecasted_abund | observed_abund | lower.80 | upper.80 | lower.95 | upper.95
-q0.025 … q0.975  (23 quantile levels)
-sMAPE | WIS | cov_50 | cov_80 | cov_90 | cov_95
-current_level_used | seasonality_t | regime | sigma_used
+python scripts/models/seasonal_naive.py
+
 ```
 
----
+**Output:** `data/processed/snaive_<location>_aegypti_forecast_scored.csv`
 
-### Step 4 - SARIMAX model
+### Step 3 - Scrape NOAA weather data
 
-**Script:** `scripts/models/sarimax_model.py`
+**Script:** `scripts/weather_data_scripts/noaa_weather_scrape.py`
 
-Fits a SARIMAX(1,1,2)(1,0,0,52) model with exogenous weather variables (temperature and precipitation). For future forecast dates where actual weather is unavailable, 5-year rolling weather averages are substituted. The script loops over all locations automatically.
+Scrapes and aggregates weekly temperature and precipitation data from NOAA for each location. This must be run before SARIMAX and UCM.
 
-```bash
-python scripts/models/sarimax_model.py
+```
+python scripts/weather_data_scripts/noaa_weather_scrape.py
+
 ```
 
-**Output location:** `data/processed/`
+**Output:** `data/raw/<Location>/weekly_weather_<Location>.csv`
 
-| File | Contents |
-|---|---|
-| `arima_<location>_aegypti_forecast_scored.csv` | SARIMAX quantile forecasts with scores |
+### Step 4 - Lagged SARIMAX models
 
-At least 20 training observations are required before the first forecast is generated. Dates where the optimizer fails to converge are skipped.
+**Script:** `scripts/models/lagged_sarimax.py`
 
----
+Fits SARIMAX models across candidate weather lag combinations for each location using temperature and precipitation as exogenous variables (substituting 5-year averages for future forecast dates).
 
-### Step 5 - UCM model
+```
+python scripts/models/lagged_sarimax.py
 
-**Script:** `scripts/models/ucm_model.py`
-
-Fits a state-space Unobserved Components Model with a local level (adaptive trend), a 52-week seasonal component, and exogenous weather variables. The local level adapts to structural shifts in abundance over time. The script loops over all locations automatically.
-
-```bash
-python scripts/models/ucm_model.py
 ```
 
-**Output location:** `data/processed/`
+**Output:** `data/processed/sarimax_lags/`
 
-| File | Contents |
-|---|---|
-| `ucm_<location>_aegypti_forecast_scored.csv` | UCM quantile forecasts with scores |
+### Step 5 - SARIMAX lag score tabulation
 
----
+**Script:** `scripts/score_comparison/sarimax_lag_score_tabulation.py`
 
+Evaluates and tabulates the scores of all lagged SARIMAX runs to identify the best weather lag combination for each location.
 
-### Step 6 - Ensemble
+```
+python scripts/score_comparison/sarimax_lag_score_tabulation.py
 
-**Script:** `scripts/models/ensemble_model.py`
+```
 
-Loads all scored model CSVs from `data/processed/`, groups forecasts by `(location, species, training_date, forecast_date, forecast_horizon)`, and computes the *mean across all quantile columns* for each group. The Naive model is excluded from the ensemble average. Scores are then recomputed on the ensemble quantiles.
+**Output:** `data/scores/sarimax_lags/`
 
-```bash
-python scripts/models/ensemble_model.py
+### Step 6 - Lagged UCM models
+
+**Script:** `scripts/models/lagged_ucm.py`
+
+Fits state-space Unobserved Components Models (local level + location-specific seasonal component + exogenous weather variables) across candidate weather lag combinations for each location.
+
+```
+python scripts/models/lagged_ucm.py
+
+```
+
+**Output:** `data/processed/ucm_lags/`
+
+### Step 7 - UCM lag score tabulation
+
+**Script:** `scripts/score_comparison/ucm_lag_score_tabulation.py`
+
+Evaluates and tabulates the scores of all lagged UCM runs to identify the best weather lag combination for each location.
+
+```
+python scripts/score_comparison/ucm_lag_score_tabulation.py
+
+```
+
+**Output:** `data/scores/ucm_lags/`
+
+### Step 8 - SDM models
+
+**Script:** `scripts/models/sdm_model.py`
+
+Applies Seasonal Decomposition Modeling (classical additive decomposition on log-transformed abundance) across candidate model variants for each location.
+
+```
+python scripts/models/sdm_model.py
+
+```
+
+**Output:** `data/processed/sdm_models/`
+
+### Step 9 - SDM score comparison
+
+**Script:** `scripts/score_comparison/sdm_score_comparison.py`
+
+Compares the candidate SDM variants to identify the best-performing SDM specification for each location.
+
+```
+python scripts/score_comparison/sdm_score_comparison.py
+
+```
+
+**Output:** `data/scores/sdm_best/`
+
+### Step 10 - Select best models and build ensemble
+
+Using the best lag combinations and model variants identified in Steps 5, 7, and 9, update the selected configurations inside `best_sarimax_model.py`, `best_ucm_model.py`, and `best_sdm.py`. Running these scripts extracts only the best model files from their respective subfolders (`sarimax_lags/`, `ucm_lags/`, `sdm_models/`) and saves them into `data/processed/`.
+
+```
+python scripts/models/best_sarimax_model.py
+python scripts/models/best_ucm_model.py
+python scripts/models/best_sdm.py
+
+```
+
+**Outputs:**
+
+* `data/processed/sarimax_<location>_aegypti_forecast_scored.csv`
+
+* `data/processed/ucm_<location>_aegypti_forecast_scored.csv`
+
+* `data/processed/sdm_<location>_aegypti_forecast_scored.csv`
+
+Next, run the ensemble script to combine the selected models (computing mean quantiles across the active models, excluding baselines), score the ensemble, and consolidate all models into a single master CSV:
+
+```
+python scripts/models/ensemble_models.py
+
 ```
 
 **Output:** `data/processed/all_models_master.csv`
 
-This is the single master file used by all the remaining scripts. It contains one row per `(model, location, training_date, forecast_date, horizon)` combination, covering all models: `NAIVE`, `SEASONAL_n1`–`n4`, `ARIMA`, `UCM`, and `ENSEMBLE`.
+### Step 11 - Overall score tabulation
 
----
+**Script:** `scripts/score_comparison/all_models_score_tabulation.py`
 
-### Step 7 - Score tabulation
-
-**Script:** `scripts/score_comparison/score_tabulation.py`
-
-Reads `all_models_master.csv` and produces a summary comparison table for each location. Each table shows mean sMAPE, WIS, and 95% coverage broken out by model and forecast horizon (H1–H4).
-
-```bash
-python scripts/score_comparison/score_tabulation.py
-```
-
-**Output location:** `data/scores/`
-
-| File | Contents |
-|---|---|
-| `final_<location>_aegypti_comparison.csv` | Models as rows, `(metric × horizon)` pairs as columns |
-
-Table layout example:
+Reads `data/processed/all_models_master.csv` and builds per-location summary comparison tables across all best models, baselines, and forecast horizons (H1-H4).
 
 ```
-             sMAPE_H1  sMAPE_H2  sMAPE_H3  sMAPE_H4  WIS_H1  ...  Coverage95%_H4
-NAIVE
-SEASONAL_n1
-SEASONAL_n2
-SEASONAL_n3
-SEASONAL_n4
-ARIMA
-UCM
-ENSEMBLE
-```
-
----
-
-### Step 8 - Visualization
-
-All visualization scripts read from `data/processed/all_models_master.csv`. Figures are saved to `visualization/plots_master/` as PDF or PNG depending on the code.
-
-#### Master diagnostic plots
-
-```bash
-python scripts/visualization/master_visualization.py
-```
-
-Generates:
-- Prediction-vs-observed scatter plots and sMAPE boxplots by model
-- Calibration curves (empirical coverage vs. nominal level)
-- WIS relative to naive baseline by ISO week
-- Cross-location WIS heatmaps per forecast horizon
-
-#### Forecast time series
-
-```bash
-python scripts/visualization/forecast_timeseries_viz.py
-```
-
-Produces a 2×2 panel grid (one panel per location) overlaying the observed time series with model forecasts and shaded prediction intervals. Files are named:
+python scripts/score_comparison/all_models_score_tabulation.py
 
 ```
-timeseries_<model>_<species>_h<horizon>_<interval>pct.pdf
-timeseries_<model>_<species>_h<horizon>_<interval>pct.png
+
+**Output:** `data/scores/<location>_aegypti_comparison.csv`
+
+### Step 12 - WIS component decomposition
+
+**Script:** `scripts/score_comparison/wis_components.py`
+
+Decomposes the Weighted Interval Score (WIS) into its three additive components (dispersion, overprediction, and underprediction) across all locations, models, and horizons following the `scoringutils` standard.
+
+```
+python scripts/score_comparison/wis_components.py
+
 ```
 
-#### FluSight-style forecast plots
+**Output:** `data/scores/wis_components/`
 
-```bash
-python scripts/visualization/flusight_forecast_viz.py
+### Step 13 - Visualization
+
+**Scripts:** `scripts/visualization/`
+
+Run the plotting scripts inside `scripts/visualization/` to generate all heatmaps, weekly abundance/rWIS figures, and forecast plots from `data/processed/all_models_master.csv`. All rendered figures (PDF and PNG) are saved to the top-level `visualization/` directory.
+
+```
+python scripts/visualization/<script_name>.py
+
 ```
 
----
+**Output:** `visualization/`
+
+## Optional residual diagnostics
+
+In-sample residual diagnostic plots (residuals over time, histogram + KDE vs. normal curve, normal Q-Q plot, and ACF correlogram) can be generated for the individual statistical models:
+
+```
+python scripts/models/sarimax_model_errors.py
+python scripts/models/ucm_model_errors.py
+python scripts/models/sdm_model_errors.py
+
+```
+
+Diagnostic plots are saved to `visualization/sarimax_diagnostics/`, `visualization/ucm_diagnostics/`, and `visualization/sdm_diagnostics/`.
 
 ## Output files at a glance
 
-| Path | Created by | Contents |
-|---|---|---|
-| `data/interim/<loc>_aegypti_forecast.csv` | Step 1 | Naive raw quantile forecasts, unscored |
-| `data/processed/naive_<loc>_aegypti_forecast_scored.csv` | Step 2 | Naive forecasts, scored |
-| `data/processed/seasonal_n{1-4}_<loc>_aegypti_forecast_scored.csv` | Step 3 | Seasonal model forecasts, scored |
-| `data/processed/arima_<loc>_aegypti_forecast_scored.csv` | Step 4 | SARIMAX forecasts, scored |
-| `data/processed/ucm_<loc>_aegypti_forecast_scored.csv` | Step 5 | UCM forecasts, scored |
-| `data/processed/all_models_master.csv` | Step 6 | All models + ensemble in one file |
-| `data/scores/final_<loc>_aegypti_comparison.csv` | Step 7 | Per-location score comparison table |
-| `visualization/plots_master/` | Step 8 | All generated figures |
-
----
+| Path | Created by | Contents | 
+| ----- | ----- | ----- | 
+| `data/raw/<Location>/weekly_weather_<Location>.csv` | Step 3 | Scraped NOAA weekly weather data | 
+| `data/processed/naive_<loc>_aegypti_forecast_scored.csv` | Step 1 | Scored naive baseline forecasts | 
+| `data/processed/snaive_<loc>_aegypti_forecast_scored.csv` | Step 2 | Scored seasonal naive baseline forecasts | 
+| `data/processed/sarimax_lags/` | Step 4 | Candidate lagged SARIMAX forecasts | 
+| `data/scores/sarimax_lags/` | Step 5 | SARIMAX lag comparison tables | 
+| `data/processed/ucm_lags/` | Step 6 | Candidate lagged UCM forecasts | 
+| `data/scores/ucm_lags/` | Step 7 | UCM lag comparison tables | 
+| `data/processed/sdm_models/` | Step 8 | Candidate SDM forecasts | 
+| `data/scores/sdm_best/` | Step 9 | SDM variant comparison tables | 
+| `data/processed/{sarimax,ucm,sdm}_<loc>_aegypti_forecast_scored.csv` | Step 10 | Best selected model forecasts per location | 
+| `data/processed/all_models_master.csv` | Step 10 | All best models, baselines, and ensemble in one file | 
+| `data/scores/<loc>_aegypti_comparison.csv` | Step 11 | Final per-location score comparison tables | 
+| `data/scores/wis_components/` | Step 12 | Decomposed WIS component tables | 
+| `visualization/` | Step 13 | All generated figures (PDF + PNG) | 
 
 ## Scoring metrics
 
-Scoring logic lives in `utils/scoring_logic.py`. Three metrics are computed for every forecast row.
+Scoring logic lives in `utils/`. Three main metrics are computed for every forecast row:
 
-**sMAPE** (Symmetric Mean Absolute Percentage Error)
+* **WIS (Weighted Interval Score):** Evaluates the full predictive distribution across 101 quantile levels (50 symmetric central prediction intervals plus the median) following the `scoringutils` standard, such that `WIS = Dispersion + Overprediction + Underprediction`.
 
-**WIS** (Weighted Interval Score): Evaluates the full predictive distribution across 23 quantile levels (0.025, 0.05, 0.075, …, 0.50, …, 0.975). Combines a sharpness penalty (interval width) with a calibration penalty (distance outside the interval when the observation is missed).
+* **sMAPE (Symmetric Mean Absolute Percentage Error):** Measures point-forecast accuracy based on the predictive median.
 
-**Coverage**: Binary indicators for whether the observed value falls within the 50%, 80%, 90%, 95%, etc. prediction intervals, stored as `cov_50`, `cov_80`, `cov_90`, `cov_95`...
-
----
+* **Coverage:** Binary indicators for whether the observed value falls within the 50%, 80%, 90%, and 95% prediction intervals (`cov_50`, `cov_80`, `cov_90`, `cov_95`).
 
 ## Dependencies
 
@@ -358,25 +376,19 @@ Scoring logic lives in `utils/scoring_logic.py`. Three metrics are computed for 
 numpy
 pandas
 scipy
-statsmodels       # SARIMAX, UCM
+statsmodels
 matplotlib
 seaborn
 tqdm
+
 ```
 
-Install with:
-```bash
-python setup.py
+**Internal packages** (install once in development mode from the repository root so all scripts can import `rtrend_tools` and `toolbox`):
+
 ```
-
-This registers `rtrend_tools` and `toolbox` so all scripts can import them regardless of working directory.
-
-**Internal packages** (in this repository — install once in development mode from the repo root):
-
-```bash
 pip install -e .
+
 ```
----
 
 ## Citation
 
